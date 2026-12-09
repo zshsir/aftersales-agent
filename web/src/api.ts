@@ -73,6 +73,19 @@ export interface TicketDetail {
   approval: { id: number; reason: string; decision: string; note: string } | null
 }
 
+export interface TraceStep {
+  node: string
+  title: string
+  summary: string
+  output: any
+}
+export interface TicketTrace {
+  ticket_id: number
+  stage: string
+  model: string
+  steps: TraceStep[]
+}
+
 export interface EvalMetrics {
   intent_accuracy: number
   decision_accuracy: number
@@ -104,6 +117,7 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ message }),
     }),
+  trace: (id: number, userId: number) => req<TicketTrace>(`/tickets/${id}/trace?user_id=${userId}`),
   decide: (id: number, userId: number, decision: string, note: string) =>
     req<{ reply: string }>(`/tickets/${id}/decision?user_id=${userId}`, {
       method: 'POST',

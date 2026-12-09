@@ -393,3 +393,80 @@ def eval_run() -> dict:
     from .eval.runner import run_eval
 
     return run_eval()
+
+
+@router.get("/tickets/{ticket_id}/trace")
+def ticket_trace(
+    ticket_id: int, user_id: int = Query(...), session: Session = Depends(get_session)
+) -> dict:
+    """把一次 Agent 执行拆成可读的节点序列。
+
+    LangGraph 的状态里已经存了每个节点的产出，这里只是按执行顺序重排并加上
+    人话摘要。售后场景最常被问的问题是"它为什么这么判"，这个接口就是答案。
+    """
+    user = _user(session, user_id)
+    ticket = session.get(models.Ticket, ticket_id)
+    if ticket is None or ticket.tenant_id != user.tenant_id:
+        raise HTTPException(404, "ticket not found")
+    if user.role == "customer" and ticket.customer_id != user.id:
+        raise HTTPException(404, "ticket not found")
+
+    run = session.scalar(
+        select(models.Run).where(models.Run.ticket_id == ticket.id).order_by(models.Run.id.desc())
+    )
+    if run is None:
+        raise HTTPException(404, "该工单还没有执行记录")
+    st = json.loads(run.state_json)
+
+    intent = st.get("intent", "")
+    order = st.get("order")
+    evidence = st.get("evidence") or []
+    steps = [
+        {
+            "node": "classify",
+            "title": "意图识别",
+            "summary": f"判定为「{intent}」，置信度 {st.get('confidence', 0):.0%}"
+            + (f"，提取到订单号 {st['order_no']}" if st.get("order_no") else "，未提供订单号"),
+            "output": {"intent": intent, "confidence": st.get("confidence"), "order_no": st.get("order_no")},
+        },
+        {
+            "node": "gather",
+            "title": "工具取数 + 政策检索",
+            "summary": (
+                f"订单{'命中' if order else '未命中'}"
+                f"，物流{'命中' if st.get('shipment') else '无'}"
+                f"，政策召回 {len(evidence)} 条"
+            ),
+            "output": {
+                "order": (order or {}).get("order_no"),
+                "sku": (order or {}).get("sku_name"),
+                "amount": (order or {}).get("amount"),
+                "evidence": [{"code": e["code"], "score": e["score"]} for e in evidence],
+            },
+        },
+        {
+            "node": "judge",
+            "title": "资格判定",
+            "summary": f"结论「{st.get('decision')}」，风险 {st.get('risk')}，"
+            + ("转人工审批" if st.get("requires_approval") else "自动放行"),
+            "output": {
+                "decision": st.get("decision"),
+                "reasons": st.get("reasons", []),
+                "citations": st.get("citations", []),
+                "requires_approval": st.get("requires_approval"),
+            },
+        },
+        {
+            "node": "respond",
+            "title": "生成答复",
+            "summary": f"输出 {len(st.get('reply', ''))} 字，引用条款 "
+            + ("、".join(st.get("citations", [])) or "无"),
+            "output": {"reply": st.get("reply", "")},
+        },
+    ]
+    return {
+        "ticket_id": ticket.id,
+        "stage": run.stage,
+        "model": MODEL.name,
+        "steps": steps,
+    }

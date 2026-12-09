@@ -98,6 +98,21 @@ cd backend
 python -m app.eval.runner
 ```
 
+## 执行链路可观测
+
+售后最常被问的不是"能不能退"，而是"**它凭什么这么判**"。所以每个工单都能回放出
+四个节点的输入输出：
+
+```
+意图识别      判定为「return_refund」，置信度 90%，提取到订单号 SO20260008
+工具取数      订单命中，物流命中，政策召回 3 条
+资格判定      结论「pending_approval」，风险 high，转人工审批
+生成答复      输出 42 字，引用条款 R-07
+```
+
+这些数据本来就存在 `runs` 表里（图状态快照），`/trace` 只是按执行顺序重排并加人话摘要。
+客服主管看一眼就知道该不该点"通过"——这是人工审批能真正落地的前提。
+
 ## 技术栈
 
 - **编排**：LangGraph（StateGraph + 条件边 + 两段式执行）
@@ -140,6 +155,7 @@ npm run build
 | GET | `/api/tickets/{id}?user_id=` | 工单详情：消息、订单、证据、审批 |
 | POST | `/api/tickets?user_id=` | 新建工单，**SSE 流式**返回答复 |
 | POST | `/api/tickets/{id}/message?user_id=` | 追加消息，**SSE 流式**返回 |
+| GET | `/api/tickets/{id}/trace?user_id=` | 执行链路：四个节点的输入输出与摘要 |
 | POST | `/api/tickets/{id}/decision?user_id=` | 审批通过 / 驳回，续跑生成 |
 | GET/POST | `/api/eval/report` `/api/eval/run` | 评估报告 |
 

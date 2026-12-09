@@ -8,6 +8,7 @@ import {
   type Message,
   type Ticket,
   type TicketDetail,
+  type TicketTrace,
   type User,
 } from './api'
 import EvalCenter from './components/EvalCenter.vue'
@@ -20,6 +21,7 @@ const tab = ref<Tab>('workbench')
 const tickets = ref<Ticket[]>([])
 const activeId = ref<number | null>(null)
 const detail = ref<TicketDetail | null>(null)
+const trace = ref<TicketTrace | null>(null)
 const draft = ref('')
 const sending = ref(false)
 const streamText = ref('')
@@ -65,12 +67,14 @@ async function openTicket(id: number) {
   meta.value = null
   localMessages.value = []
   detail.value = await api.ticket(id, user.value.id)
+  trace.value = await api.trace(id, user.value.id).catch(() => null)
   await scrollBottom()
 }
 
 function newTicket() {
   activeId.value = null
   detail.value = null
+  trace.value = null
   localMessages.value = []
   streamText.value = ''
   meta.value = null
@@ -354,6 +358,30 @@ watch(tab, () => {
                   {{ r }}
                 </div>
               </template>
+
+              <div v-if="trace?.steps?.length" class="side-block">
+                <div class="side-title">
+                  执行链路
+                  <span class="pill gray">{{ trace.model }}</span>
+                </div>
+                <div
+                  v-for="(st, i) in trace.steps"
+                  :key="st.node"
+                  style="position: relative; padding-left: 18px; padding-bottom: 10px"
+                >
+                  <span
+                    style="position:absolute;left:0;top:5px;width:7px;height:7px;border-radius:50%;background:#1a56db"
+                  ></span>
+                  <span
+                    v-if="i < trace.steps.length - 1"
+                    style="position:absolute;left:3px;top:14px;bottom:0;width:1px;background:#dbe3ef"
+                  ></span>
+                  <div style="font-size: 12px; font-weight: 600; color: var(--ink)">{{ st.title }}</div>
+                  <div style="font-size: 11.5px; color: var(--ink2); line-height: 1.6; margin-top: 2px">
+                    {{ st.summary }}
+                  </div>
+                </div>
+              </div>
 
               <div v-if="canDecide" class="side-block" style="margin-top:14px">
                 <div class="side-title">待人工审批</div>
