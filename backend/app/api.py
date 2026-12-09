@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
@@ -475,4 +475,87 @@ def ticket_trace(
         "stage": run.stage,
         "model": MODEL.name,
         "steps": steps,
+    }
+
+
+@router.get("/stats/overview")
+def stats_overview(
+    user_id: int = Query(...), days: int = Query(7, le=30), session: Session = Depends(get_session)
+) -> dict:
+    """运营看板：客服主管关心的四个数——量、转人工率、处理时长、积压。
+
+    全部按租户隔离；客户身份无权查看。
+    """
+    user = _user(session, user_id)
+    if user.role == "customer":
+        raise HTTPException(403, "客户无权查看运营数据")
+
+    tickets = session.scalars(
+        select(models.Ticket).where(models.Ticket.tenant_id == user.tenant_id)
+    ).all()
+    total = len(tickets)
+    if total == 0:
+        return {"total": 0, "empty": True}
+
+    now = datetime.now()
+    by_status: dict[str, int] = {}
+    by_intent: dict[str, int] = {}
+    by_risk: dict[str, int] = {}
+    for t in tickets:
+        by_status[t.status or "open"] = by_status.get(t.status or "open", 0) + 1
+        by_intent[t.intent or "other"] = by_intent.get(t.intent or "other", 0) + 1
+        by_risk[t.risk or "low"] = by_risk.get(t.risk or "low", 0) + 1
+
+    escalated = sum(1 for t in tickets if t.requires_approval)
+    durations = [
+        (t.updated_at - t.created_at).total_seconds() / 60
+        for t in tickets
+        if t.status in {"resolved", "rejected"}
+    ]
+    pending = [t for t in tickets if t.status == "pending_approval"]
+    oldest_pending_h = (
+        round(max((now - t.created_at).total_seconds() / 3600 for t in pending), 1) if pending else 0
+    )
+
+    # 近 N 天按天聚合，用于趋势
+    buckets: dict[str, int] = {}
+    for i in range(days - 1, -1, -1):
+        buckets[(now - timedelta(days=i)).strftime("%m-%d")] = 0
+    for t in tickets:
+        key = t.created_at.strftime("%m-%d")
+        if key in buckets:
+            buckets[key] += 1
+
+    # 积压 Top5：主管打开看板第一件事是"哪几条压最久"，光给一个总数不够用
+    backlog = []
+    for t in sorted(pending, key=lambda x: x.created_at)[:5]:
+        approval = session.scalar(
+            select(models.Approval)
+            .where(models.Approval.ticket_id == t.id)
+            .order_by(models.Approval.id.desc())
+        )
+        backlog.append(
+            {
+                "id": t.id,
+                "ticket_no": t.ticket_no,
+                "intent": t.intent or "other",
+                "risk": t.risk or "low",
+                "hours": round((now - t.created_at).total_seconds() / 3600, 1),
+                "reason": (approval.reason if approval else "") or "—",
+            }
+        )
+
+    return {
+        "total": total,
+        "by_status": by_status,
+        "by_intent": dict(sorted(by_intent.items(), key=lambda x: -x[1])),
+        "by_risk": by_risk,
+        "escalated": escalated,
+        "escalation_rate": round(escalated / total, 4),
+        "auto_rate": round(1 - escalated / total, 4),
+        "avg_handle_minutes": round(sum(durations) / len(durations), 1) if durations else None,
+        "pending_count": len(pending),
+        "oldest_pending_hours": oldest_pending_h,
+        "trend": [{"day": k, "count": v} for k, v in buckets.items()],
+        "backlog": backlog,
     }

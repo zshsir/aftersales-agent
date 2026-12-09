@@ -41,10 +41,24 @@ INTENT_LABEL = {
 # 所以政策类疑问词要排在动作词前面。
 _RULES: list[tuple[str, list[str]]] = [
     ("complaint", ["投诉", "差评", "太差", "欺骗", "曝光", "12315", "工商", "起诉", "律师", "媒体"]),
-    ("policy_qa", ["规则", "政策", "能不能退", "可以退吗", "还能退吗", "是否支持", "怎么算", "多久", "有没有", "请问"]),
-    ("exchange", ["换货", "换新", "换一个", "换一台", "换个", "发错", "型号不对", "颜色不对", "少发", "漏发"]),
+    (
+        "policy_qa",
+        [
+            "规则", "政策", "能不能退", "可以退吗", "还能退吗", "是否支持", "怎么算",
+            "多久", "有没有", "请问", "谁承担", "谁出", "退到", "从哪天", "怎么开",
+        ],
+    ),
+    (
+        "exchange",
+        ["换货", "换新", "换一个", "换一台", "换个", "换成", "换款", "换色",
+         "发错", "型号不对", "颜色不对", "少发", "漏发"],
+    ),
     ("repair", ["维修", "坏了", "故障", "开不了机", "无法开机", "黑屏", "不显示", "异响", "保修", "裂"]),
-    ("return_refund", ["退货", "退款", "退掉", "退了吧", "退了", "我要退", "拆封", "不想要", "退钱", "无理由", "七天", "7天", "能不能退", "能退吗"]),
+    (
+        "return_refund",
+        ["退货", "退款", "退掉", "退了吧", "退了", "我要退", "拆封", "不想要", "退钱",
+         "无理由", "七天", "7天", "能不能退", "能退吗"],
+    ),
     ("order_query", ["物流", "快递", "到哪", "发货", "签收", "订单", "运单", "什么时候到", "什么时候能到"]),
 ]
 
@@ -76,8 +90,21 @@ class MockModel:
         cites = ctx.get("citations", [])
         order = ctx.get("order") or {}
         reasons = ctx.get("reasons", [])
+        evidence = ctx.get("evidence") or []
 
         cite_text = "、".join(f"[{c}]" for c in cites) if cites else ""
+        order_no = order.get("order_no", "")
+        amount = float(order.get("amount", 0) or 0)
+
+        # 政策咨询是"问答"不是"办单"：直接把命中的条款讲清楚，
+        # 绝不能套"已为您登记申请，订单 ，金额 ¥0.00"这种模板。
+        if intent == "policy_qa":
+            if evidence:
+                top = evidence[:2]
+                body = "".join(e.get("content", "") for e in top)
+                codes = "、".join(f"[{e.get('code', '')}]" for e in top)
+                return f"{body}依据：{codes}。"
+            return "这个问题我暂时没有检索到对应条款，为避免给错信息，已为您转接人工客服确认。"
 
         if decision == "need_info":
             missing = "、".join(reasons) if reasons else "订单号"
@@ -92,24 +119,25 @@ class MockModel:
             ship = ctx.get("shipment") or {}
             if ship:
                 return (
-                    f"您的订单 {order.get('order_no', '')} 已由{ship.get('carrier', '')}承运，"
+                    f"您的订单 {order_no} 已由{ship.get('carrier', '')}承运，"
                     f"运单号 {ship.get('tracking_no', '')}，当前状态：{ship.get('status', '')}。"
                 )
-            return f"订单 {order.get('order_no', '')} 当前状态为 {order.get('status', '')}，暂未生成物流单。"
+            return f"订单 {order_no} 当前状态为 {order.get('status', '')}，暂未生成物流单。"
 
         if decision == "approve":
-            amount = order.get("amount", 0)
             tail = f"依据：{cite_text}。" if cite_text else ""
             return (
-                f"已为您登记{INTENT_LABEL.get(intent, '售后')}申请，订单 {order.get('order_no', '')}，"
+                f"已为您登记{INTENT_LABEL.get(intent, '售后')}申请，订单 {order_no}，"
                 f"金额 ¥{amount:.2f}，预计 1–3 个工作日原路退回。{tail}"
             )
 
         if decision == "pending_approval":
-            return (
-                f"您的申请已提交人工审核，审核通过后会立即为您办理。"
-                f"（订单 {order.get('order_no', '')}，金额 ¥{order.get('amount', 0):.2f}）"
-            )
+            if order_no:
+                return (
+                    "您的申请已提交人工审核，审核通过后会立即为您办理。"
+                    f"（订单 {order_no}，金额 ¥{amount:.2f}）"
+                )
+            return "您反馈的情况已记录并提交人工客服优先处理，我们会在 2 小时内与您联系。"
 
         return "已收到您的问题，正在为您核实。"
 

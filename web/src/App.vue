@@ -12,8 +12,9 @@ import {
   type User,
 } from './api'
 import EvalCenter from './components/EvalCenter.vue'
+import StatsBoard from './components/StatsBoard.vue'
 
-type Tab = 'workbench' | 'eval'
+type Tab = 'workbench' | 'stats' | 'eval'
 
 const boot = ref<Bootstrap | null>(null)
 const user = ref<User | null>(null)
@@ -156,7 +157,8 @@ onMounted(async () => {
 
   // 支持 ?user=4&ticket=7 深链：方便演示审批视角，也让自动化截图能定位到具体工单
   const params = new URLSearchParams(location.search)
-  if (params.get('tab') === 'eval') tab.value = 'eval'
+  const tabParam = params.get('tab')
+  if (tabParam === 'eval' || tabParam === 'stats' || tabParam === 'workbench') tab.value = tabParam
   const uid = Number(params.get('user'))
   const tid = Number(params.get('ticket'))
   const picked = boot.value.users.find((u) => u.id === uid)
@@ -196,6 +198,13 @@ watch(tab, () => {
           客服工作台
           <span v-if="pendingCount" class="nav-badge" style="margin-left:auto;font-size:10px;background:rgba(190,18,60,.9);color:#fff;padding:1px 6px;border-radius:9px">{{ pendingCount }}</span>
         </button>
+        <button class="nav-item" :class="{ active: tab === 'stats' }" @click="tab = 'stats'">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+            <path d="M3 3v18h18" stroke-linecap="round" />
+            <path d="M7 15l3.5-4 3 2.5L20 7" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          运营看板
+        </button>
         <button class="nav-item" :class="{ active: tab === 'eval' }" @click="tab = 'eval'">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
             <path d="M4 19V9M10 19V5M16 19v-6M22 19H2" stroke-linecap="round" />
@@ -214,9 +223,15 @@ watch(tab, () => {
     <div class="main">
       <header class="topbar">
         <div>
-          <h1>{{ tab === 'workbench' ? '客服工作台' : '评估中心' }}</h1>
+          <h1>{{ tab === 'workbench' ? '客服工作台' : tab === 'stats' ? '运营看板' : '评估中心' }}</h1>
           <div class="sub">
-            {{ tab === 'workbench' ? '意图识别 → 工具取数 → 政策检索 → 资格判定 → 人工审批' : '主集 50 条 · 对抗集 15 条' }}
+            {{
+              tab === 'workbench'
+                ? '意图识别 → 工具取数 → 政策检索 → 资格判定 → 人工审批'
+                : tab === 'stats'
+                  ? '工单量 · 转人工率 · 处理时长 · 待审批积压'
+                  : '主集 50 条 · 对抗集 15 条'
+            }}
           </div>
         </div>
         <div class="topbar-right">
@@ -233,7 +248,8 @@ watch(tab, () => {
       </header>
 
       <section class="content">
-        <EvalCenter v-if="tab === 'eval'" />
+        <StatsBoard v-if="tab === 'stats' && user" :user-id="user.id" />
+        <EvalCenter v-else-if="tab === 'eval'" />
 
         <div v-else class="wb">
           <!-- 工单列表 -->

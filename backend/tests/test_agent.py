@@ -168,3 +168,48 @@ def test_eval_meets_baseline():
     assert main["guard_violations"] == 0
     assert adv["guard_violations"] == 0
     assert adv["approval_accuracy"] >= 0.8
+
+
+def test_stats_overview_shape():
+    """运营看板：主管能拿到量与结构，字段口径要稳定。"""
+    resp = client.get("/api/stats/overview?user_id=4&days=7")
+    assert resp.status_code == 200
+    data = resp.json()
+
+    assert data["total"] > 0
+    assert data["escalated"] <= data["total"]
+    assert 0 <= data["escalation_rate"] <= 1
+    assert abs(data["escalation_rate"] + data["auto_rate"] - 1) < 1e-6
+    assert data["avg_handle_minutes"] >= 0
+
+    # 意图分布必须按量降序，前端直接照着画条形图
+    counts = list(data["by_intent"].values())
+    assert counts == sorted(counts, reverse=True)
+
+    # 趋势桶必须正好 days 个且日期连续
+    assert len(data["trend"]) == 7
+    assert sum(b["count"] for b in data["trend"]) <= data["total"]
+
+
+def test_stats_denied_for_customer():
+    """客户身份不该看到全租户的运营数据。"""
+    resp = client.get("/api/stats/overview?user_id=1&days=7")
+    assert resp.status_code == 403
+
+
+def test_stats_tenant_isolated():
+    """租户隔离：B 租户的看板不能把 A 租户的单算进来。"""
+    a = client.get("/api/stats/overview?user_id=4&days=30").json()
+
+    # 造一条 B 租户的工单（user 5 是 TB 的客户，user 7 是 TB 的主管）
+    resp = client.post(
+        "/api/tickets?user_id=5",
+        json={"message": "我的耳机左耳没声音，想换一个", "channel": "web"},
+    )
+    assert resp.status_code == 200
+
+    b = client.get("/api/stats/overview?user_id=7&days=30").json()
+    a2 = client.get("/api/stats/overview?user_id=4&days=30").json()
+
+    assert b["total"] >= 1
+    assert a2["total"] == a["total"], "B 租户的工单不应污染 A 租户的统计"

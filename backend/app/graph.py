@@ -24,16 +24,17 @@ INTENT_CATEGORY = {
     "return_refund": "return",
     "exchange": "exchange",
     "repair": "warranty",
-    "policy_qa": "return",
+    # policy_qa 不限定品类：问"退款多久到账"属于 refund，问"能不能退"属于 return，
+    # 提前按意图锁品类会把正确答案过滤掉。
 }
 
 # 意图级查询扩展：用户说"退掉"，条款里写的是"退货"，中文二元组不重合会导致召回为空。
 # 把意图的规范表述拼进查询，比调 BM25 阈值更稳，也不会引入不相关的条款。
+# policy_qa 例外——用户的问题本身就是检索语义，再拼通用词只会把不相关条款拉上来。
 INTENT_QUERY_HINT = {
     "return_refund": "退货 退款 七天 无理由",
     "exchange": "换货 换新 十五天",
     "repair": "维修 质量问题 保修 故障",
-    "policy_qa": "售后 政策 条款",
     "order_query": "订单 物流 发货 签收",
 }
 
@@ -105,11 +106,14 @@ def build_intake_graph(session: Session, tenant: dict, index: BM25Index, model):
         }
 
     def await_approval(state: AgentState) -> AgentState:
+        order = state.get("order") or {}
+        order_no = order.get("order_no", "")
+        if order_no:
+            tail = f"（订单 {order_no}，金额 ¥{float(order.get('amount', 0) or 0):.2f}）"
+        else:
+            tail = "（本条为投诉/无单据诉求，已按紧急程度排序）"
         return {
-            "reply": (
-                "您的申请已提交人工审核，审核通过后会立即为您办理。"
-                f"（工单涉及金额 ¥{(state.get('order') or {}).get('amount', 0):.2f}）"
-            )
+            "reply": "您的申请已提交人工审核，审核通过后会立即为您办理。" + tail
         }
 
     def respond(state: AgentState) -> AgentState:

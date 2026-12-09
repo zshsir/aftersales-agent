@@ -210,6 +210,9 @@ input, select, textarea { font-family: inherit; font-size: 12.5px; }
 
 /* ---------------- 评估中心 ---------------- */
 .eval { height: 100%; overflow-y: auto; }
+.grid { display: grid; gap: 12px; }
+.g-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
 .metric-grid { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px; }
 .metric {
   background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px;
@@ -233,6 +236,24 @@ input, select, textarea { font-family: inherit; font-size: 12.5px; }
 .bar-row .track { flex: 1; height: 6px; border-radius: 4px; background: #eef2f7; overflow: hidden; }
 .bar-row .track > i { display: block; height: 100%; border-radius: 4px; background: var(--brand); }
 .bar-row .pct { width: 42px; text-align: right; font-weight: 600; }
+
+/* 积压清单：一行一条，信息密度要高，主管扫一眼就能挑出先处理哪条 */
+.backlog-row {
+  display: flex; align-items: center; gap: 8px;
+  padding: 7px 0; font-size: 11.5px;
+  border-bottom: 1px dashed var(--line-2);
+}
+.backlog-row:last-child { border-bottom: none; }
+.backlog-row .no { flex: 0 0 108px; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.backlog-row .tag {
+  flex: 0 0 auto; font-size: 10.5px; padding: 1px 6px;
+  border: 1px solid var(--line); border-radius: 5px;
+}
+.backlog-row .rsn {
+  flex: 1; min-width: 0; color: var(--ink2);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.backlog-row .hrs { flex: 0 0 auto; font-weight: 600; font-variant-numeric: tabular-nums; }
 
 @media (max-width: 1200px) {
   .wb { grid-template-columns: 210px minmax(0,1fr) 280px; }

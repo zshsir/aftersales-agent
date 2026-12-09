@@ -73,6 +73,29 @@ export interface TicketDetail {
   approval: { id: number; reason: string; decision: string; note: string } | null
 }
 
+export interface StatsOverview {
+  total: number
+  empty?: boolean
+  by_status: Record<string, number>
+  by_intent: Record<string, number>
+  by_risk: Record<string, number>
+  escalated: number
+  escalation_rate: number
+  auto_rate: number
+  avg_handle_minutes: number | null
+  pending_count: number
+  oldest_pending_hours: number
+  trend: { day: string; count: number }[]
+  backlog: {
+    id: number
+    ticket_no: string
+    intent: string
+    risk: string
+    hours: number
+    reason: string
+  }[]
+}
+
 export interface TraceStep {
   node: string
   title: string
@@ -117,6 +140,7 @@ export const api = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ message }),
     }),
+  stats: (userId: number) => req<StatsOverview>(`/stats/overview?user_id=${userId}`),
   trace: (id: number, userId: number) => req<TicketTrace>(`/tickets/${id}/trace?user_id=${userId}`),
   decide: (id: number, userId: number, decision: string, note: string) =>
     req<{ reply: string }>(`/tickets/${id}/decision?user_id=${userId}`, {
