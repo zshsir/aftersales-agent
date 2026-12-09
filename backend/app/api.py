@@ -163,7 +163,13 @@ def _run_agent(session: Session, ticket: models.Ticket, customer: models.User, m
     tenant = _tenant(session, ticket.tenant_id)
     index = tools.build_index(session, ticket.tenant_id)
     state = agent_graph.run_intake(
-        session, tenant, index, MODEL, customer_id=customer.id, message=message
+        session,
+        tenant,
+        index,
+        MODEL,
+        customer_id=customer.id,
+        message=message,
+        order_hint=ticket.order_no or "",
     )
     return state
 

@@ -45,6 +45,7 @@ class AgentState(TypedDict, total=False):
     intent: str
     confidence: float
     order_no: str
+    order_no_hint: str
     order: dict[str, Any] | None
     shipment: dict[str, Any] | None
     evidence: list[dict[str, Any]]
@@ -61,7 +62,9 @@ class AgentState(TypedDict, total=False):
 def build_intake_graph(session: Session, tenant: dict, index: BM25Index, model):
     def classify(state: AgentState) -> AgentState:
         # 先抽订单号：有没有订单号会改变意图判定的口径（政策咨询 vs 具体诉求）
-        order_no = tools.extract_order_no(state["message"])
+        # 多轮指代：本轮没提订单号时，沿用该工单上一次的订单号
+        # （客户追问"那换成换货呢"时不应该再要一遍订单号）
+        order_no = tools.extract_order_no(state["message"]) or state.get("order_no_hint", "")
         result = model.classify(state["message"], order_hint=order_no)
         return {
             "intent": result["intent"],
@@ -154,13 +157,21 @@ def build_resume_graph(model):
 
 
 def run_intake(
-    session: Session, tenant: dict, index: BM25Index, model, *, customer_id: int, message: str
+    session: Session,
+    tenant: dict,
+    index: BM25Index,
+    model,
+    *,
+    customer_id: int,
+    message: str,
+    order_hint: str = "",
 ) -> AgentState:
     graph = build_intake_graph(session, tenant, index, model or MockModel())
     state: AgentState = {
         "tenant_id": tenant["id"],
         "customer_id": customer_id,
         "message": message,
+        "order_no_hint": order_hint,
     }
     return graph.invoke(state)
 
