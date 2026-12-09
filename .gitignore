@@ -3,6 +3,6 @@ __pycache__/
 *.py[cod]
 *.db
 .pytest_cache/
-reports/eval-report.json
+**/reports/
 .env
 .DS_Store
